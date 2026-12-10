@@ -1,0 +1,6 @@
+* text=auto
+
+# Shell scripts must check out with LF on every platform, or bash fails on them.
+*.sh text eol=lf
+
+*.pb.go linguist-generated=true
