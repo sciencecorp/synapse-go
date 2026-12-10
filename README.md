@@ -157,7 +157,7 @@ go run ./examples/tap 10.0.0.5 broadband_source_1
 go test ./...
 ```
 
-The code in `synapsepb` and `api_version.go` is generated from the `synapse-api` submodule and checked in, so that `go get` works without `protoc`. To regenerate it after updating the submodule, with `protoc` on your `PATH`:
+The code in `synapsepb` and `api_version.go` is generated from the `synapse-api` submodule and checked in, so that `go get` works without `protoc`. To regenerate it after updating the submodule, with `protoc` 37.0 on your `PATH` and Go 1.27 (the plugins format their output with the Go that built them, and CI checks the result against what is checked in):
 
 ```sh
 git submodule update --init

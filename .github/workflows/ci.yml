@@ -41,7 +41,9 @@ jobs:
           submodules: true
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          # protoc-gen-go formats its output with the Go it was built with,
+          # so this must be the release the checked-in code was generated on.
+          go-version: "1.27.x"
       - uses: arduino/setup-protoc@v3
         with:
           version: "37.0"

@@ -1,6 +1,8 @@
 #!/bin/bash
 # Regenerates synapsepb/ and api_version.go from the synapse-api submodule.
-# Needs protoc, protoc-gen-go and protoc-gen-go-grpc on PATH:
+# Needs protoc 37.0, protoc-gen-go and protoc-gen-go-grpc on PATH. Install the
+# plugins with Go 1.27: they format their output with the Go that built them,
+# and CI checks that the result matches what is checked in.
 #   go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
 #   go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
 set -euo pipefail

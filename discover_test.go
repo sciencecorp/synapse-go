@@ -21,14 +21,20 @@ func TestParseAdvertisement(t *testing.T) {
 	}
 }
 
-func TestDiscover(t *testing.T) {
-	// Find a free port, then announce to it the way a device does.
+// freePort returns a UDP port nothing is bound to.
+func freePort(t *testing.T) int {
+	t.Helper()
 	probe, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := probe.LocalAddr().(*net.UDPAddr).Port
-	probe.Close()
+	defer probe.Close()
+	return probe.LocalAddr().(*net.UDPAddr).Port
+}
+
+func TestDiscover(t *testing.T) {
+	// Announce to a free port the way a device does.
+	port := freePort(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -48,7 +54,7 @@ func TestDiscover(t *testing.T) {
 	}()
 
 	var found []Advertisement
-	err = discoverOn(ctx, port, func(a Advertisement) bool {
+	err := discoverOn(ctx, port, func(a Advertisement) bool {
 		found = append(found, a)
 		return len(found) < 2
 	})
@@ -65,7 +71,7 @@ func TestDiscover(t *testing.T) {
 	// With nothing to hear, the context ending is not an error.
 	quiet, cancelQuiet := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancelQuiet()
-	if err := discoverOn(quiet, port+1, func(Advertisement) bool { return true }); err != nil {
+	if err := discoverOn(quiet, freePort(t), func(Advertisement) bool { return true }); err != nil {
 		t.Errorf("quiet discovery returned %v", err)
 	}
 
