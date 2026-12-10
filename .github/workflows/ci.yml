@@ -53,4 +53,7 @@ jobs:
           go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
       - run: ./scripts/generate.sh
       - name: Generated code matches the synapse-api submodule
-        run: git diff --exit-code
+        run: |
+          git diff --exit-code
+          # git diff does not see a generated file that was never added.
+          test -z "$(git status --porcelain)" || { git status --porcelain; exit 1; }

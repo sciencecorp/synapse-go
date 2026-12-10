@@ -94,6 +94,11 @@ func (s *TokenStore) Token(serial string) (string, bool, error) {
 	return entry.Token, ok, nil
 }
 
+// storeMu makes each Save and Remove in this process one step, so two of them
+// cannot both start from the same file and lose each other's change. Other
+// processes (synapsectl among them) are not held off: the file has no lock.
+var storeMu sync.Mutex
+
 // Save adds or replaces the entry for a serial and leaves the others as they are.
 func (s *TokenStore) Save(serial, name, token string) error {
 	if strings.ContainsAny(serial, " \t\r\n") || serial == "" || strings.HasPrefix(serial, "#") {
@@ -102,6 +107,8 @@ func (s *TokenStore) Save(serial, name, token string) error {
 	if strings.ContainsAny(token, " \t\r\n") || token == "" {
 		return errors.New("synapse: cannot store an empty token or one that contains whitespace")
 	}
+	storeMu.Lock()
+	defer storeMu.Unlock()
 	entries, err := s.Load()
 	if err != nil {
 		return err
@@ -117,6 +124,8 @@ func (s *TokenStore) Save(serial, name, token string) error {
 
 // Remove drops the entry for a serial. It reports whether there was one.
 func (s *TokenStore) Remove(serial string) (bool, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
 	entries, err := s.Load()
 	if err != nil {
 		return false, err
@@ -204,13 +213,19 @@ func (a *authenticator) setToken(token string) {
 // for that serial. Nothing is asked of the device when the store is empty.
 func (a *authenticator) tokenFor(ctx context.Context, conn *grpc.ClientConn) string {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.resolved || a.store == nil {
-		return a.token
+	token, resolved := a.token, a.resolved || a.store == nil
+	a.mu.Unlock()
+	if resolved {
+		return token
 	}
+	// The lock is not held while the device is asked: a call with a short
+	// deadline must not wait behind another call's lookup. Calls that start
+	// together may each look the serial up, and they get the same answer.
 	entries, err := a.store.Load()
 	if err != nil || len(entries) == 0 {
-		a.resolved = err == nil
+		if err == nil {
+			a.resolve("")
+		}
 		return ""
 	}
 
@@ -221,7 +236,17 @@ func (a *authenticator) tokenFor(ctx context.Context, conn *grpc.ClientConn) str
 		// Not remembered: the device may only be unreachable for now.
 		return ""
 	}
-	a.token, a.resolved = entries[info.GetSerial()].Token, true
+	return a.resolve(entries[info.GetSerial()].Token)
+}
+
+// resolve records the outcome of a lookup, unless a token was set meanwhile
+// (by Pair or RevokeAuth), which is newer than what the lookup read.
+func (a *authenticator) resolve(token string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.resolved {
+		a.token, a.resolved = token, true
+	}
 	return a.token
 }
 

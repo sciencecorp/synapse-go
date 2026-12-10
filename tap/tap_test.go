@@ -74,16 +74,46 @@ func TestProducerTap(t *testing.T) {
 		t.Error("Send worked on a producer tap")
 	}
 
+	// Messages keep arriving, so one is always waiting: an ended context and
+	// a closed tap must still win over it.
+	time.Sleep(50 * time.Millisecond)
+	ended, end := context.WithCancel(ctx)
+	end()
+	if _, err := tap.Read(ended); !errors.Is(err, context.Canceled) {
+		t.Errorf("Read with an ended context returned %v", err)
+	}
 	if err := tap.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for {
-		if _, err := tap.Read(ctx); err != nil {
-			if errors.Is(err, context.DeadlineExceeded) {
-				t.Error("Read did not notice the tap was closed")
-			}
-			break
+	if _, err := tap.Read(ctx); !errors.Is(err, ErrClosed) {
+		t.Errorf("Read on a closed tap returned %v", err)
+	}
+}
+
+func TestCloseWakesReader(t *testing.T) {
+	publisher := zmq4.NewPub(context.Background())
+	defer publisher.Close()
+	if err := publisher.Listen("tcp://127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	tap, err := Open(&pb.TapConnection{Endpoint: "tcp://127.0.0.1:" + port(t, publisher)}, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := tap.Read(context.Background())
+		result <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	tap.Close()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Error("Read returned a message from a silent tap")
 		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Read is still waiting after Close")
 	}
 }
 

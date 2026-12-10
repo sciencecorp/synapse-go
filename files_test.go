@@ -162,6 +162,24 @@ func TestDownloadRestartsWhenFileChanged(t *testing.T) {
 		t.Errorf("offsets requested were %v, want %v", fake.readOffsets, want)
 	}
 
+	// A partial that cannot be opened for writing must not be left behind
+	// under the new stamp, to be continued by a later call.
+	os.Remove(local)
+	interrupt(&FileStamp{Size: 24, Modified: 9})
+	if err := os.Chmod(local+partialSuffix, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	fake.files["rec.h5"] = []byte("a newer version of the recording")
+	newer := &FileStamp{Size: 32, Modified: 11}
+	if _, err := device.DownloadFile(ctx, "rec.h5", local, &DownloadOptions{Stamp: newer}); err != nil {
+		if got := resumeOffset(local, newer); got != 0 {
+			t.Errorf("a partial of the old file would be continued from byte %d", got)
+		}
+	} else if got, _ := os.ReadFile(local); string(got) != "a newer version of the recording" {
+		t.Errorf("file is %q", got)
+	}
+	discardPartial(local)
+
 	// No stamp, and the device's file is now shorter than the partial: the
 	// device answers OUT_OF_RANGE and the download starts over.
 	os.Remove(local)

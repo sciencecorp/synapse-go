@@ -34,6 +34,9 @@ import (
 // ErrNotFound is returned by Connect when the device has no tap of that name.
 var ErrNotFound = errors.New("tap: no tap with that name")
 
+// ErrClosed is returned by Read once the tap has been closed.
+var ErrClosed = errors.New("tap: closed")
+
 // queueLength is how many received messages wait for Read before the socket
 // stops being drained.
 const queueLength = 1024
@@ -142,6 +145,16 @@ func (t *Tap) Read(ctx context.Context) ([]byte, error) {
 	if t.messages == nil {
 		return nil, errors.New("tap: a consumer tap cannot be read from")
 	}
+	// Checked first: with a busy tap a message is always waiting, and the
+	// select below would keep choosing it over an ended ctx or a closed tap.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case <-t.done:
+		return nil, ErrClosed
+	default:
+	}
 	select {
 	case message := <-t.messages:
 		return message, nil
@@ -150,6 +163,8 @@ func (t *Tap) Read(ctx context.Context) ([]byte, error) {
 	select {
 	case message := <-t.messages:
 		return message, nil
+	case <-t.done:
+		return nil, ErrClosed
 	case <-t.failed:
 		return nil, t.recvErr
 	case <-ctx.Done():

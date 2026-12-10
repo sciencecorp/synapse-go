@@ -74,6 +74,9 @@ func (d *Device) Deploy(ctx context.Context, packagePath string, opts *DeployOpt
 			}
 			if response.GetStatus() != pb.StatusCode_kOk {
 				received <- &DeviceError{Code: response.GetStatus(), Message: response.GetMessage()}
+				// The device may stop reading without ending the call, which
+				// would leave a Send waiting on flow control for good.
+				cancel()
 				return
 			}
 		}
@@ -112,6 +115,13 @@ func (d *Device) Deploy(ctx context.Context, packagePath string, opts *DeployOpt
 		}
 	}()
 	if sendErr != nil && !errors.Is(sendErr, io.EOF) {
+		select {
+		case err := <-received:
+			if err != nil {
+				return err // the device's reason for the send failing
+			}
+		default:
+		}
 		return sendErr // a local failure; returning cancels the call
 	}
 	// A Send that fails with io.EOF means the call already ended: the reason

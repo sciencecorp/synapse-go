@@ -81,10 +81,14 @@ func (d *Device) ReadFile(ctx context.Context, path string, offset uint64, w io.
 		if err != nil {
 			return copied, err
 		}
-		if _, err := w.Write(chunk.GetData()); err != nil {
+		n, err := w.Write(chunk.GetData())
+		copied += uint64(n)
+		if err == nil && n < len(chunk.GetData()) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
 			return copied, err
 		}
-		copied += uint64(len(chunk.GetData()))
 		if progress != nil {
 			progress(offset+copied, chunk.GetFileSizeBytes())
 		}
@@ -131,6 +135,14 @@ func (d *Device) DownloadFile(ctx context.Context, remotePath, localPath string,
 	}
 	if err := os.MkdirAll(filepath.Dir(absolute), 0o755); err != nil {
 		return 0, err
+	}
+	if start == 0 {
+		// Before the new stamp is written: a partial of another version must
+		// never be left carrying this version's stamp, or a later call would
+		// continue it.
+		if err := os.Remove(partial); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return 0, err
+		}
 	}
 	if opts.Stamp != nil {
 		encoded, err := json.Marshal(opts.Stamp)
